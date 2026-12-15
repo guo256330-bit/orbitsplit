@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OrbitSplit — Split XLM payments on Stellar</title>
+<style>
+  :root { --bg:#0b1020; --card:#151c33; --line:#2a3557; --txt:#e8ecf7; --mut:#9aa7c7;
+          --acc:#7c5cff; --acc2:#22d3ee; --ok:#34d399; --err:#f87171; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+         background:var(--bg); color:var(--txt); }
+  header { padding:28px 20px 8px; max-width:960px; margin:0 auto; }
+  h1 { margin:0 0 6px; font-size:30px; }
+  h1 span { background:linear-gradient(90deg,var(--acc),var(--acc2));
+            -webkit-background-clip:text; background-clip:text; color:transparent; }
+  p.sub { color:var(--mut); margin:0 0 18px; max-width:720px; line-height:1.5; }
+  main { max-width:960px; margin:0 auto; padding:0 20px 40px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px;
+          padding:18px; margin:14px 0; }
+  .card h2 { margin:0 0 10px; font-size:18px; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  label { display:block; font-size:13px; color:var(--mut); margin:10px 0 4px; }
+  input, textarea, select { width:100%; background:#0d1326; color:var(--txt);
+    border:1px solid var(--line); border-radius:8px; padding:9px 10px; font-size:14px; }
+  textarea { min-height:74px; font-family:ui-monospace,Menlo,monospace; resize:vertical; }
+  button { background:var(--acc); color:#fff; border:0; border-radius:9px;
+    padding:10px 16px; font-size:14px; font-weight:600; cursor:pointer; }
+  button.ghost { background:transparent; border:1px solid var(--line); color:var(--txt); }
+  button:disabled { opacity:.5; cursor:wait; }
+  .mono { font-family:ui-monospace,Menlo,monospace; font-size:12.5px; word-break:break-all; }
+  .mut { color:var(--mut); font-size:13px; line-height:1.5; }
+  .ok { color:var(--ok); } .err { color:var(--err); }
+  .pill { display:inline-block; padding:2px 9px; border-radius:999px; font-size:12px;
+          background:#0d1326; border:1px solid var(--line); color:var(--mut); }
+  table { width:100%; border-collapse:collapse; font-size:13.5px; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--mut); font-weight:600; }
+  #log { white-space:pre-wrap; font-family:ui-monospace,Menlo,monospace; font-size:12.5px;
+         max-height:220px; overflow:auto; background:#0d1326; border:1px solid var(--line);
+         border-radius:8px; padding:10px; margin-top:10px; }
+  .split { border:1px solid var(--line); border-radius:10px; padding:12px; margin:10px 0; }
+  .split h3 { margin:0 0 6px; font-size:15px; }
+  footer { color:var(--mut); font-size:12.5px; text-align:center; padding:0 0 30px; }
+  a { color:var(--acc2); }
+</style>
+</head>
+<body>
+<header>
+  <h1>🛰️ Orbit<span>Split</span></h1>
+  <p class="sub">Split any XLM payment between friends, teammates or contributors — on-chain,
+  on Stellar testnet. Create a split, fund it, and anyone can trigger the payout.
+  Powered by a Soroban smart contract. No fees, no accounts, no custody: the contract
+  holds funds only until they are distributed.</p>
+  <div class="row">
+    <span class="pill">Network: Stellar Testnet</span>
+    <span class="pill">Contract: <span class="mono" id="contractIdLabel"></span></span>
+    <span class="pill" id="walletPill">Wallet: not connected</span>
+  </div>
+</header>
+
+<main>
+  <div class="card">
+    <h2>Wallet</h2>
+    <p class="mut">Connect Freighter (testnet) to create splits, deposit XLM and distribute.
+    Reading splits works without a wallet. Get free testnet XLM from the
+    <a href="https://laboratory.stellar.org/#account-creator?network=test" target="_blank" rel="noopener">Stellar Laboratory friendbot</a>.</p>
+    <div class="row">
+      <button id="connectBtn">Connect Freighter</button>
+      <button class="ghost" id="refreshBtn">Refresh splits</button>
+    </div>
+    <p class="mut" id="walletMsg"></p>
+  </div>
+
+  <div class="card">
+    <h2>Create a split</h2>
+    <label for="splitId">Split ID (letters, numbers, dashes — e.g. <span class="mono">hackathon-prize</span>)</label>
+    <input id="splitId" placeholder="hackathon-prize" maxlength="64">
+    <label for="recipients">Recipients — one per line, <span class="mono">STELLAR_ADDRESS:shares</span>
+      (shares are weights, e.g. 1:1 is 50/50, 2:1:1 is 50/25/25)</label>
+    <textarea id="recipients" placeholder="GABC…:1&#10;GDEF…:1"></textarea>
+    <div class="row" style="margin-top:12px">
+      <button id="createBtn">Create split</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Fund &amp; distribute</h2>
+    <label for="fundId">Split ID</label>
+    <input id="fundId" placeholder="hackathon-prize">
+    <label for="fundAmount">Amount to deposit (XLM)</label>
+    <input id="fundAmount" type="number" min="0.0000001" step="any" placeholder="10">
+    <div class="row" style="margin-top:12px">
+      <button id="depositBtn">Deposit XLM</button>
+      <button class="ghost" id="distributeBtn">Distribute now</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Live splits</h2>
+    <p class="mut">Read straight from the deployed contract on testnet.</p>
+    <div id="splits"><p class="mut">Loading…</p></div>
+  </div>
+
+  <div class="card">
+    <h2>Activity</h2>
+    <div id="log">Ready.</div>
+  </div>
+</main>
+
+<footer>
+  OrbitSplit — Stellar Hacks: Full Orbit entry. Contract source:
+  <a href="https://github.com/guo256330-bit/orbitsplit" target="_blank" rel="noopener">github.com/guo256330-bit/orbitsplit</a>
+</footer>
+
+<script src="vendor/stellar-sdk.min.js"></script>
+<script>
+"use strict";
+/* ---- Config: filled in at deploy time ---- */
+const CONTRACT_ID = "CABSADWVEOWNRPW2TAC4BTUSLBZYRL2Z23QFMFNEGNKKQ7FUCOWNF24P";
+/* window.ORBITSPLIT_RPC_URL may override the RPC endpoint (used by tests). */
+const RPC_URL = window.ORBITSPLIT_RPC_URL || "https://soroban-testnet.stellar.org";
+const NETWORK_PASSPHRASE = StellarSdk.Networks.TESTNET;
+const HORIZON_URL = "https://horizon-testnet.stellar.org";
+
+const Rpc = StellarSdk.SorobanRpc || StellarSdk.rpc;
+// allowHttp is needed when the RPC endpoint is plain http (local test relay);
+// it is harmless for https endpoints.
+const server = new Rpc.Server(RPC_URL, { allowHttp: true });
+const STROOPS = 10000000n;
+
+const $ = (id) => document.getElementById(id);
+const logEl = $("log");
+function log(msg, cls) {
+  const line = document.createElement("div");
+  if (cls) line.className = cls;
+  line.textContent = "[" + new Date().toLocaleTimeString() + "] " + msg;
+  logEl.appendChild(line);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+function fmtXlm(stroops) {
+  const v = BigInt(stroops);
+  const whole = v / STROOPS, frac = v % STROOPS;
+  if (frac === 0n) return whole.toString();
+  return whole + "." + frac.toString().padStart(7, "0").replace(/0+$/, "");
+}
+function shortAddr(a) { return a.slice(0, 6) + "…" + a.slice(-4); }
+function explorerTx(hash) {
+  return "https://stellar.expert/explorer/testnet/tx/" + hash;
+}
+
+let pubkey = null;
+
+function scvAddress(addr) { return new StellarSdk.Address(addr).toScVal(); }
+function scvString(s) { return StellarSdk.xdr.ScVal.scvString(s); }
+function scvU32(n) { return StellarSdk.xdr.ScVal.scvU32(n); }
+function scvI128(n) { return StellarSdk.nativeToScVal(n, { type: "i128" }); }
+function scvVec(items) { return StellarSdk.xdr.ScVal.scvVec(items); }
+
+/* Read-only simulation of a contract function (no wallet needed). */
+async function simulateCall(fnName, args) {
+  // Any funded testnet account works as the simulation source; the deployer
+  // address is public and used only for read-only simulations.
+  const source = pubkey || "GDOVHT6FALK2SW4HBMVE5VIRMZEFIEMQXQOHHMGQUN5AE5G7UWIVTVSG";
+  const account = await server.getAccount(source);
+  const tx = new StellarSdk.TransactionBuilder(account, {
+    fee: "100", networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(StellarSdk.Operation.invokeContractFunction({
+      contract: CONTRACT_ID, function: fnName, args,
+    }))
+    .setTimeout(30).build();
+  const sim = await server.simulateTransaction(tx);
+  if (Rpc.Api.isSimulationError(sim)) throw new Error("Simulation failed: " + sim.error);
+  if (!sim.result || !sim.result.retval) throw new Error("No return value from " + fnName);
+  return StellarSdk.scValToNative(sim.result.retval);
+}
+
+/* Build + simulate + Freighter-sign + submit a contract call. */
+async function invokeContract(fnName, args) {
+  if (!pubkey) throw new Error("Connect Freighter first.");
+  if (!window.freighterApi) throw new Error("Freighter not detected. Install Freighter and switch it to Testnet.");
+  const account = await server.getAccount(pubkey);
+  let tx = new StellarSdk.TransactionBuilder(account, {
+    fee: StellarSdk.BASE_FEE, networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(StellarSdk.Operation.invokeContractFunction({
+      contract: CONTRACT_ID, function: fnName, args,
+    }))
+    .setTimeout(180).build();
+  log("Simulating " + fnName + "…");
+  const sim = await server.simulateTransaction(tx);
+  if (Rpc.Api.isSimulationError(sim)) throw new Error("Simulation failed: " + sim.error);
+  tx = Rpc.assembleTransaction(tx, sim).build();
+  log("Waiting for Freighter signature…");
+  const { signedTxXdr } = await window.freighterApi.signTransaction(tx.toXDR(), {
+    networkPassphrase: NETWORK_PASSPHRASE,
+  });
+  const signed = StellarSdk.TransactionBuilder.fromXDR(signedTxXdr, NETWORK_PASSPHRASE);
+  log("Submitting transaction…");
+  const sent = await server.sendTransaction(signed);
+  if (sent.status !== "PENDING") throw new Error("Submit failed: " + (sent.errorResultXdr || sent.status));
+  const hash = sent.hash;
+  log("Submitted: " + hash + " — " + explorerTx(hash));
+  for (let i = 0; i < 30; i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    const res = await server.getTransaction(hash);
+    if (res.status === "SUCCESS") {
+      log("Confirmed on testnet ✓", "ok");
+      return { hash, result: res };
+    }
+    if (res.status === "FAILED") throw new Error("Transaction failed on-chain. See " + explorerTx(hash));
+  }
+  throw new Error("Timed out waiting for confirmation. Check " + explorerTx(hash));
+}
+
+async function refreshSplits() {
+  const box = $("splits");
+  try {
+    const ids = await simulateCall("list_splits", []);
+    if (!ids.length) { box.innerHTML = '<p class="mut">No splits yet — create the first one above.</p>'; return; }
+    box.innerHTML = "";
+    for (const id of ids) {
+      const s = await simulateCall("get_split", [scvString(id)]);
+      const div = document.createElement("div");
+      div.className = "split";
+      const rows = s.recipients.map((r, i) =>
+        "<tr><td class='mono'>" + r + "</td><td>" + s.shares[i] + " / " + s.total_shares +
+        "</td><td>" + fmtXlm(BigInt(s.balance) * BigInt(s.shares[i]) / BigInt(s.total_shares)) + " XLM pending</td></tr>"
+      ).join("");
+      div.innerHTML =
+        "<h3 class='mono'>" + id + "</h3>" +
+        "<p class='mut'>Creator <span class='mono'>" + shortAddr(s.creator) + "</span> · " +
+        "Balance <b>" + fmtXlm(s.balance) + " XLM</b> · Received " + fmtXlm(s.total_received) +
+        " · Distributed " + fmtXlm(s.total_distributed) + "</p>" +
+        "<table><tr><th>Recipient</th><th>Shares</th><th>Pending</th></tr>" + rows + "</table>" +
+        "<div class='row' style='margin-top:10px'>" +
+        "<button class='ghost' data-fill='" + id + "'>Use this split</button>" +
+        "<button data-dist='" + id + "'>Distribute</button></div>";
+      box.appendChild(div);
+    }
+    box.querySelectorAll("[data-fill]").forEach((b) => b.onclick = () => {
+      $("fundId").value = b.dataset.fill; $("fundId").scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+    box.querySelectorAll("[data-dist]").forEach((b) => b.onclick = async () => {
+      try { b.disabled = true; await invokeContract("distribute", [scvString(b.dataset.dist)]); await refreshSplits(); }
+      catch (e) { log("Distribute failed: " + e.message, "err"); alert(e.message); }
+      finally { b.disabled = false; }
+    });
+  } catch (e) {
+    box.innerHTML = '<p class="err">Could not load splits: ' + e.message + "</p>";
+    log("Load splits failed: " + e.message, "err");
+  }
+}
+
+$("connectBtn").onclick = async () => {
+  try {
+    if (!window.freighterApi) {
+      $("walletMsg").innerHTML = 'Freighter not detected. <a href="https://www.freighter.app/" target="_blank" rel="noopener">Install Freighter</a>, then switch it to the Testnet network and reload.';
+      return;
+    }
+    pubkey = await window.freighterApi.getPublicKey();
+    $("walletPill").textContent = "Wallet: " + shortAddr(pubkey);
+    $("walletMsg").textContent = "Connected as " + pubkey + " (testnet).";
+    log("Wallet connected: " + pubkey, "ok");
+    await refreshSplits();
+  } catch (e) { log("Connect failed: " + e.message, "err"); alert(e.message); }
+};
+
+$("refreshBtn").onclick = refreshSplits;
+
+$("createBtn").onclick = async () => {
+  const btn = $("createBtn");
+  try {
+    const id = $("splitId").value.trim();
+    if (!id) throw new Error("Enter a split ID.");
+    const lines = $("recipients").value.split("\n").map((l) => l.trim()).filter(Boolean);
+    if (!lines.length) throw new Error("Enter at least one recipient.");
+    const addrs = [], shares = [];
+    for (const line of lines) {
+      const m = line.match(/^(\w+):(\d+)$/);
+      if (!m) throw new Error("Bad line: '" + line + "'. Use ADDRESS:shares.");
+      StellarSdk.Keypair.fromPublicKey(m[1]); // validates address
+      addrs.push(m[1]); shares.push(parseInt(m[2], 10));
+    }
+    btn.disabled = true;
+    const { hash } = await invokeContract("create_split", [
+      scvAddress(pubkey), scvString(id),
+      scvVec(addrs.map(scvAddress)), scvVec(shares.map(scvU32)),
+    ]);
+    log("Split '" + id + "' created ✓ tx " + hash, "ok");
+    await refreshSplits();
+  } catch (e) { log("Create failed: " + e.message, "err"); alert(e.message); }
+  finally { btn.disabled = false; }
+};
+
+$("depositBtn").onclick = async () => {
+  const btn = $("depositBtn");
+  try {
+    const id = $("fundId").value.trim();
+    const amount = parseFloat($("fundAmount").value);
+    if (!id) throw new Error("Enter a split ID.");
+    if (!amount || amount <= 0) throw new Error("Enter an amount > 0.");
+    const stroops = BigInt(Math.round(amount * 10000000));
+    btn.disabled = true;
+    const { hash } = await invokeContract("deposit", [
+      scvString(id), scvAddress(pubkey), scvI128(stroops),
+    ]);
+    log("Deposited " + amount + " XLM into '" + id + "' ✓ tx " + hash, "ok");
+    await refreshSplits();
+  } catch (e) { log("Deposit failed: " + e.message, "err"); alert(e.message); }
+  finally { btn.disabled = false; }
+};
+
+$("distributeBtn").onclick = async () => {
+  const btn = $("distributeBtn");
+  try {
+    const id = $("fundId").value.trim();
+    if (!id) throw new Error("Enter a split ID.");
+    btn.disabled = true;
+    await invokeContract("distribute", [scvString(id)]);
+    log("Split '" + id + "' distributed ✓", "ok");
+    await refreshSplits();
+  } catch (e) { log("Distribute failed: " + e.message, "err"); alert(e.message); }
+  finally { btn.disabled = false; }
+};
+
+$("contractIdLabel").textContent = CONTRACT_ID.length > 20 ? shortAddr(CONTRACT_ID) : CONTRACT_ID;
+document.querySelectorAll(".mono").forEach((el) => { if (el.textContent.includes("CONTRACT_ID")) el.textContent = CONTRACT_ID; });
+refreshSplits();
+</script>
+</body>
+</html>
