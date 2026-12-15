@@ -33,8 +33,9 @@ Verify on [Stellar Expert (testnet)](https://stellar.expert/explorer/testnet/con
 
 ## Try it (judges)
 
-**Option A — web app (easiest).** Open `frontend/index.html` (or the hosted
-copy linked from the DoraHacks submission), connect
+**Option A — web app (easiest).** Open the live demo at
+https://guo256330-bit.github.io/orbitsplit/ (or `frontend/index.html` in
+this repo), connect
 [Freighter](https://www.freighter.app/) switched to **Testnet**, and:
 
 1. Create a split — try ID `demo-split`, recipients your own address `:1`
